@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Smart Well Monitoring System</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://kit.fontawesome.com/a076d05399.js" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-database-compat.js"></script>
+<style>
+  body {
+    font-family: 'Arial', sans-serif;
+    background-color: #f5f7fa;
+    margin: 0;
+    padding: 20px;
+    color: #333;
+    transition: background-color 0.3s ease, color 0.3s ease;
+  }
+  body.dark {
+    background-color: #121212;
+    color: #f0f0f0;
+  }
+  .header {
+    text-align: center;
+    margin-bottom: 30px;
+    color: #1e3a8a;
+  }
+  body.dark .header {
+    color: #90cdf4;
+  }
+  .header .title {
+    font-size: 2.8rem;
+    font-weight: bold;
+    margin: 20px;
+  }
+  .header h2 {
+    margin: 0;
+    color: green;
+    font-weight: normal;
+  }
+  .dashboard {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 20px;
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+  .well-card {
+    background: white;
+    border-radius: 10px;
+    padding: 20px;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+    text-align: center;
+    transition: all 0.3s ease;
+  }
+  body.dark .well-card {
+    background: #222;
+    box-shadow: 0 4px 6px rgba(255 255 255 / 0.1);
+  }
+  .well-card.active {
+    border: 3px solid #38a169;
+    box-shadow: 0 0 15px rgba(56, 161, 105, 0.6);
+  }
+  .water-tank {
+    height: 200px;
+    background: #e0f2fe;
+    border-radius: 8px;
+    margin: 15px 0;
+    position: relative;
+    overflow: hidden;
+  }
+  body.dark .water-tank {
+    background: #1e293b;
+  }
+  .water-fill {
+    width: 100%;
+    background: #3b82f6;
+    position: absolute;
+    bottom: 0;
+    transition: height 0.5s ease;
+  }
+  .chart-container {
+    grid-column: 1 / -1;
+    background: white;
+    padding: 20px;
+    border-radius: 10px;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+    height: 400px;
+  }
+  body.dark .chart-container {
+    background: #222;
+    box-shadow: 0 4px 6px rgba(255 255 255 / 0.1);
+  }
+  .notification {
+    position: fixed;
+    top: 20px;
+    left: 20px;
+    background: #ff6b6b;
+    color: white;
+    padding: 15px;
+    border-radius: 5px;
+    display: none;
+    z-index: 1000;
+    animation: fadeIn 0.5s;
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @media (max-width: 768px) {
+    .dashboard {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  /* Dark mode toggle button */
+  .mode-toggle {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    cursor: pointer;
+    user-select: none;
+    z-index: 1001;
+    font-size: 1.6rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background-color: #1f2937; /* داكن في الوضع الفاتح */
+    transition: background-color 0.3s ease;
+    box-shadow: 0 0 8px rgba(0,0,0,0.3);
+  }
+  body.dark .mode-toggle {
+    background-color: #fbbf24; /* أصفر فاتح في الوضع الداكن */
+    box-shadow: 0 0 8px rgba(251,191,36,0.7);
+  }
+  .mode-toggle i {
+    color: white; /* الأيقونة دائماً باللون الأبيض */
+    transition: color 0.3s ease;
+    font-size: 22px;
+  }
+</style>
+</head>
+<body>
+  <div class="notification" id="alert">⚠️ Warning: Low water level!</div>
+
+  <div class="header">
+    <div class="title">Smart Well Monitoring System</div>
+    <h2>Active Well: <span id="active-well">Loading...</span></h2>
+  </div>
+  
+  <div class="dashboard">
+    <!-- Well 1 -->
+    <div class="well-card" id="well1-card">
+      <h2 style="color:#3b82f6">Well 1</h2>
+      <div class="water-tank">
+        <div class="water-fill" id="well1-level" style="height: 4%;"></div>
+      </div>
+      <p style="color:#3b82f6">Water level: <span id="well1-percent">4</span>%</p>
+    </div>
+    
+    <!-- Well 2 -->
+    <div class="well-card" id="well2-card">
+      <h2 style="color: #10b981;">Well 2</h2>
+      <div class="water-tank">
+        <div class="water-fill" id="well2-level" style="height: 100%;"></div>
+      </div>
+      <p style="color: #10b981;">Water level: <span id="well2-percent">100</span>%</p>
+    </div>
+    
+    <!-- Well 3 -->
+    <div class="well-card" id="well3-card">
+      <h2 style="color: #f59e0b;">Well 3</h2>
+      <div class="water-tank">
+        <div class="water-fill" id="well3-level" style="height: 38%;"></div>
+      </div>
+      <p style="color: #f59e0b;">Water level: <span id="well3-percent">38</span>%</p>
+    </div>
+    
+    <!-- Historical Chart -->
+    <div class="chart-container">
+      <h2 style="text-align: center;">Water level change over 24 hours</h2>
+      <canvas id="historyChart"></canvas>
+    </div>
+  </div>
+
+  <div class="mode-toggle" id="modeToggle" title="Toggle Dark Mode">
+    <i class="fas fa-moon"></i>
+  </div>
+
+<script>
+  // Firebase initialization
+  const firebaseConfig = {
+    apiKey: "AIzaSyABCD...",
+    authDomain: "safe-water-well.firebaseapp.com",
+    databaseURL: "https://safe-water-well-default-rtdb.europe-west1.firebasedatabase.app",
+    projectId: "safe-water-well",
+    storageBucket: "safe-water-well.appspot.com",
+    messagingSenderId: "123456789",
+    appId: "1:123456789:web:abcdef123456"
+  };
+
+  firebase.initializeApp(firebaseConfig);
+  const database = firebase.database();
+
+  // Chart setup
+  const ctx = document.getElementById('historyChart').getContext('2d');
+  const historyChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: Array(24).fill(""),
+      datasets: [
+        { label: 'Well 1', data: Array(24).fill(0), borderColor: '#3b82f6', backgroundColor: 'rgba(59, 130, 246, 0.1)', borderWidth: 2, tension: 0.1 },
+        { label: 'Well 2', data: Array(24).fill(0), borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', borderWidth: 2, tension: 0.1 },
+        { label: 'Well 3', data: Array(24).fill(0), borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.1)', borderWidth: 2, tension: 0.1 }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        y: { beginAtZero: true, max: 100, title: { display: true, text: 'Water level (%)' } },
+        x: { title: { display: true, text: 'Time' } }
+      },
+      plugins: { legend: { position: 'top', rtl: false } }
+    }
+  });
+
+  // Listen for Firebase changes
+  database.ref('controlWater').on('value', (snapshot) => {
+    const data = snapshot.val();
+
+    for (let i = 1; i <= 3; i++) {
+      const wellKey = `well${i}`;
+      const level = data[wellKey];
+
+      document.getElementById(`${wellKey}-level`).style.height = `${level}%`;
+      document.getElementById(`${wellKey}-percent`).textContent = level;
+
+      if (level < 20) {
+        showAlert(`Low water level in Well ${i} (${level}%)`);
+      }
+    }
+
+    document.getElementById('active-well').textContent = 
+      data.activeWell && data.activeWell !== "None" ? data.activeWell : "No well is running";
+
+    for (let i = 1; i <= 3; i++) {
+      document.getElementById(`well${i}-card`).classList.remove('active');
+    }
+    if (data.activeWell && data.activeWell.includes("Well")) {
+      const wellNumber = data.activeWell.split(" ")[1];
+      document.getElementById(`well${wellNumber}-card`).classList.add('active');
+    }
+
+    updateChart(data);
+  });
+
+  function updateChart(data) {
+    const now = new Date();
+    historyChart.data.labels.shift();
+    historyChart.data.labels.push(now.toLocaleTimeString());
+
+    for (let i = 0; i < 3; i++) {
+      historyChart.data.datasets[i].data.shift();
+      historyChart.data.datasets[i].data.push(data[`well${i+1}`] || 0);
+    }
+    historyChart.update();
+  }
+
+  function showAlert(message) {
+    const alert = document.getElementById('alert');
+    alert.textContent = message;
+    alert.style.display = 'block';
+    setTimeout(() => {
+      alert.style.display = 'none';
+    }, 10000);
+  }
+
+  // Initial setup
+  database.ref('controlWater').once('value').then((snapshot) => {
+    updateChart(snapshot.val());
+  });
+
+  // Dark mode toggle logic
+  const modeToggle = document.getElementById('modeToggle');
+  const body = document.body;
+  const icon = modeToggle.querySelector('i');
+
+  modeToggle.addEventListener('click', () => {
+    body.classList.toggle('dark');
+    if(body.classList.contains('dark')) {
+      icon.classList.remove('fa-moon');
+      icon.classList.add('fa-sun');
+    } else {
+      icon.classList.remove('fa-sun');
+      icon.classList.add('fa-moon');
+    }
+  });
+</script>
+</body>
+</html>

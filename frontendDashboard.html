@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Well Monitoring System</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.0/firebase-database-compat.js"></script>
+    <style>
+        body {
+            font-family: 'Arial', sans-serif;
+            background-color: #f5f7fa;
+            margin: 0;
+            padding: 20px;
+            color: #333;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+            color: #1e3a8a;
+        }
+        .dashboard {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .well-card {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            text-align: center;
+        }
+        .water-tank {
+            height: 200px;
+            background: #e0f2fe;
+            border-radius: 8px;
+            margin: 15px 0;
+            position: relative;
+            overflow: hidden;
+        }
+        .water-fill {
+            width: 100%;
+            background: #3b82f6;
+            position: absolute;
+            bottom: 0;
+            transition: height 0.5s ease;
+        }
+        .status {
+            margin-top: 15px;
+            padding: 10px;
+            border-radius: 5px;
+            background: #f0f0f0;
+        }
+        .status-pump {
+            color: #e53e3e;
+            font-weight: bold;
+        }
+        .status-pump.on {
+            color: #38a169;
+        }
+        .chart-container {
+            grid-column: 1 / -1;
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            height: 400px;
+        }
+        .notification {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            background: #ff6b6b;
+            color: white;
+            padding: 15px;
+            border-radius: 5px;
+            display: none;
+            z-index: 1000;
+            animation: fadeIn 0.5s;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        @media (max-width: 768px) {
+            .dashboard {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="notification" id="alert">⚠️ Warning: Low water level!</div>
+
+    <div class="header">
+        <h1>Smart Well Monitoring System</h1>
+    </div>
+    
+    <div class="dashboard">
+        <!-- Well 1 -->
+        <div class="well-card">
+            <h2 style="color:#3b82f6">Well 1</h2>
+            <div class="water-tank">
+                <div class="water-fill" id="well1-level" style="height: 4%;"></div>
+            </div>
+            <p style="color:#3b82f6">Water level: <span id="well1-percent">4</span>%</p>
+            <!-- <div class="status">
+                Pump status: <span id="well1-pump-status" class="status-pump">Unknown</span>
+            </div> -->
+        </div>
+        
+        <!-- Well 2 -->
+        <div class="well-card">
+            <h2 style="color: #10b981;">Well 2</h2>
+            <div class="water-tank">
+                <div class="water-fill" id="well2-level" style="height: 100%;"></div>
+            </div>
+            <p style="color: #10b981;">Water level: <span id="well2-percent">100</span>%</p>
+            <!-- <div class="status">
+                Pump status: <span id="well2-pump-status" class="status-pump">Unknown</span>
+            </div> -->
+        </div>
+        
+        <!-- Well 3 -->
+        <div class="well-card">
+            <h2 style="color: #f59e0b;">Well 3</h2>
+            <div class="water-tank">
+                <div class="water-fill" id="well3-level" style="height: 38%;"></div>
+            </div>
+            <p style="color: #f59e0b;">Water level: <span id="well3-percent">38</span>%</p>
+            <!-- <div class="status">
+                Pump status: <span id="well3-pump-status" class="status-pump">Unknown</span>
+            </div> -->
+        </div>
+        
+        <!-- Historical Chart -->
+        <div class="chart-container">
+            <h2 style="text-align: center;">Water level change over 24 hours</h2>
+            <canvas id="historyChart"></canvas>
+        </div>
+    </div>
+
+    <script>
+        // Firebase initialization - replace with your values
+        const firebaseConfig = {
+            apiKey: "AIzaSyABCD...",
+            authDomain: "safe-water-well.firebaseapp.com",
+            databaseURL: "https://safe-water-well-default-rtdb.europe-west1.firebasedatabase.app",
+            projectId: "safe-water-well",
+            storageBucket: "safe-water-well.appspot.com",
+            messagingSenderId: "123456789",
+            appId: "1:123456789:web:abcdef123456"
+        };
+        
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+
+        // Chart setup
+        const ctx = document.getElementById('historyChart').getContext('2d');
+        const historyChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: Array(24).fill(""),
+                datasets: [
+                    {
+                        label: 'Well 1',
+                        data: Array(24).fill(0),
+                        borderColor: '#3b82f6',
+                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                        borderWidth: 2,
+                        tension: 0.1
+                    },
+                    {
+                        label: 'Well 2',
+                        data: Array(24).fill(0),
+                        borderColor: '#10b981',
+                        backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                        borderWidth: 2,
+                        tension: 0.1
+                    },
+                    {
+                        label: 'Well 3',
+                        data: Array(24).fill(0),
+                        borderColor: '#f59e0b',
+                        backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                        borderWidth: 2,
+                        tension: 0.1
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        max: 100,
+                        title: {
+                            display: true,
+                            text: 'Water level (%)'
+                        }
+                    },
+                    x: {
+                        title: {
+                            display: true,
+                            text: 'Time'
+                        }
+                    }
+                },
+                plugins: {
+                    legend: {
+                        position: 'top',
+                        rtl: false
+                    }
+                }
+            }
+        });
+
+        // Listen for Firebase changes
+        database.ref('controlWater').on('value', (snapshot) => {
+            const data = snapshot.val();
+            
+            // Update UI
+            for (let i = 1; i <= 3; i++) {
+                const wellKey = `well${i}`;
+                const level = data[wellKey];
+                
+                // Update water level
+                document.getElementById(`${wellKey}-level`).style.height = `${level}%`;
+                document.getElementById(`${wellKey}-percent`).textContent = level;
+                
+                // Check for alert
+                if (level < 20) {
+                    showAlert(`Low water level in Well ${i} (${level}%)`);
+                }
+            }
+            
+            // Update chart
+            updateChart(data);
+        });
+
+        // Listen for pump status (display only)
+        database.ref('pumps').on('value', (snapshot) => {
+            const pumps = snapshot.val() || {};
+            for (let i = 1; i <= 3; i++) {
+                const statusElement = document.getElementById(`well${i}-pump-status`);
+                const isOn = pumps[`well${i}`] || false;
+                
+                if (isOn) {
+                    statusElement.textContent = "Running";
+                    statusElement.classList.add('on');
+                } else {
+                    statusElement.textContent = "Stopped";
+                    statusElement.classList.remove('on');
+                }
+            }
+        });
+
+        function updateChart(data) {
+            const now = new Date();
+            historyChart.data.labels.shift();
+            historyChart.data.labels.push(now.toLocaleTimeString());
+            
+            for (let i = 0; i < 3; i++) {
+                historyChart.data.datasets[i].data.shift();
+                historyChart.data.datasets[i].data.push(data[`well${i+1}`] || 0);
+            }
+            
+            historyChart.update();
+        }
+
+        function showAlert(message) {
+            const alert = document.getElementById('alert');
+            alert.textContent = message;
+            alert.style.display = 'block';
+            setTimeout(() => {
+                alert.style.display = 'none';
+            }, 10000);
+        }
+
+        // Initial setup
+        database.ref('controlWater').once('value').then((snapshot) => {
+            updateChart(snapshot.val());
+        });
+    </script>
+</body>
+</html>
